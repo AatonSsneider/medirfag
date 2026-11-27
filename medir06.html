@@ -1,103 +1,332 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Cinta Métrica 80s // Medición Exacta</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+  :root{
+    --bg-color:#0a0e14; --panel-bg:#161b22; --screen-bg:#031303;
+    --text-green:#33ff33; --text-dim:#135f13; --accent-yellow:#ffff33;
+    --accent-cyan:#33ffff; --alert-red:#ff3333;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{background:var(--bg-color);color:var(--text-green);font-family:'VT323',monospace;
+    display:flex;justify-content:center;align-items:center;min-height:100vh;padding:.75rem;user-select:none;}
+  .device-container{width:100%;max-width:26rem;background:var(--panel-bg);
+    border:.25rem solid #30363d;border-radius:1rem;padding:1.25rem;
+    box-shadow:0 .75rem 2rem rgba(0,0,0,.9);}
+  .title{font-size:1.625rem;text-align:center;color:var(--accent-yellow);
+    letter-spacing:.1rem;margin-bottom:.75rem;text-shadow:0 0 .35rem var(--accent-yellow);}
+  .mode-tabs{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.75rem;}
+  .tab-btn{background:#0d1117;color:var(--text-dim);border:.125rem solid #30363d;
+    border-radius:.375rem;font-family:'VT323',monospace;font-size:1.25rem;padding:.375rem;cursor:pointer;}
+  .tab-btn.active{color:var(--text-green);border-color:var(--text-green);
+    background:var(--screen-bg);text-shadow:0 0 .35rem var(--text-green);}
+  .screen{background:var(--screen-bg);border:.1875rem solid var(--text-dim);
+    border-radius:.5rem;padding:1rem;text-align:center;
+    box-shadow:inset 0 0 1rem rgba(51,255,51,.2);margin-bottom:1rem;}
+  .cam-view{position:relative;width:100%;height:12rem;background:#000;
+    border:.125rem solid var(--text-dim);border-radius:.375rem;
+    margin-bottom:.75rem;display:none;overflow:hidden;}
+  .cam-view.active{display:block;}
+  video{width:100%;height:100%;object-fit:cover;}
+  .crosshair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+    width:2rem;height:2rem;border:.125rem solid var(--accent-cyan);
+    border-radius:50%;pointer-events:none;}
+  .horizon{position:absolute;left:0;right:0;top:50%;height:.125rem;
+    background:linear-gradient(90deg,transparent,var(--accent-cyan),transparent);
+    pointer-events:none;transition:top .05s linear;}
+  .status-badge{font-size:1.15rem;color:var(--accent-yellow);margin-bottom:.25rem;min-height:1.3rem;}
+  .main-readout{font-size:4.5rem;line-height:1;color:var(--text-green);
+    text-shadow:0 0 .625rem var(--text-green);margin:.25rem 0;}
+  .sub-readout{font-size:1.05rem;color:var(--accent-cyan);min-height:1.4rem;}
+  .unit-toggle{font-size:1.375rem;color:var(--text-dim);margin-top:.25rem;}
+  .unit-toggle .active{color:var(--text-green);text-shadow:0 0 .35rem var(--text-green);}
+  .controls{display:flex;flex-direction:column;gap:.625rem;}
+  .btn{background:#238636;color:#fff;font-family:'VT323',monospace;font-size:1.35rem;
+    padding:.75rem;border:none;border-radius:.375rem;cursor:pointer;
+    text-transform:uppercase;letter-spacing:.05rem;box-shadow:0 .25rem 0 #195d25;}
+  .btn:active{transform:translateY(.2rem);box-shadow:0 0 0 #195d25;}
+  .btn-lock{background:#da3633;box-shadow:0 .25rem 0 #b62324;}
+  .btn-secondary{background:#30363d;box-shadow:0 .25rem 0 #21262d;font-size:1.15rem;}
+  .input-row{display:flex;gap:.5rem;align-items:center;margin-bottom:.5rem;}
+  .input-row label{font-size:1rem;color:var(--accent-cyan);flex:1;}
+  .input-row input{width:6rem;background:#000;border:.125rem solid var(--text-dim);
+    color:var(--text-green);font-family:'VT323',monospace;font-size:1.15rem;
+    padding:.25rem;border-radius:.25rem;text-align:center;}
+  .calib{font-size:1rem;color:var(--text-dim);margin-bottom:.5rem;min-height:1.2rem;}
+  .calib.ok{color:var(--text-green);}
+</style>
+</head>
+<body>
+<div class="device-container">
+  <div class="title">CINTA MÉTRICA 80S</div>
+
+  <div class="mode-tabs">
+    <button id="tab-cam" class="tab-btn active">CÁMARA / INCLIN</button>
+    <button id="tab-acc" class="tab-btn">SENSORES / ELEV</button>
+  </div>
+
+  <div class="screen">
+    <div id="cam-container" class="cam-view active">
+      <video id="video" playsinline autoplay muted></video>
+      <div class="crosshair"></div>
+      <div id="horizon" class="horizon"></div>
+    </div>
+
+    <div id="status" class="status-badge">INICIALIZANDO…</div>
+    <div id="display" class="main-readout">00.00</div>
+    <div id="sub-display" class="sub-readout">CALIBRANDO SENSORES</div>
+
+    <div class="unit-toggle">
+      <span id="unit-m" class="active">METROS</span> | <span id="unit-cm">CM</span>
+    </div>
+  </div>
+
+  <div class="input-row">
+    <label>ALTURA LENTE/OJOS (m):</label>
+    <input id="lens-height" type="number" value="1.50" min="0.5" max="2.2" step="0.01">
+  </div>
+  <div class="input-row">
+    <label>DIST. A PARED (m, opc.):</label>
+    <input id="wall-dist" type="number" placeholder="auto" min="0.3" max="10" step="0.01">
+  </div>
+
+  <div id="calib-info" class="calib">CALIBRACIÓN: esperando sensores…</div>
+
+  <div class="controls">
+    <button id="action-btn" class="btn">MARCAR P1 (SUELO/BASE)</button>
+    <button id="lock-btn" class="btn btn-lock">MARCAR P2 (MARCA ALTA)</button>
+    <button id="reset-btn" class="btn btn-secondary">REINICIAR MEDICIÓN</button>
+    <button id="unit-btn" class="btn btn-secondary">CAMBIAR UNIDAD (M / CM)</button>
+  </div>
+</div>
+
 <script>
 'use strict';
 
-let mode = 'cam';               // 'cam' o 'acc'
+/* ============================================================
+   ESTADO GLOBAL
+   ============================================================ */
+let mode = null;            // null al inicio para forzar primera init
 let unit = 'm';
-let phase = 'idle';             // 'idle' | 'waiting-p2' | 'done'
-let pitchAngle = 0;
+let phase = 'idle';         // 'idle' | 'waiting-p2' | 'done'
+
+// Geometría
 let lensHeightM = 1.50;
-let wallDistManual = null;      // si el usuario la introduce
-let wallDistM = 0;              // calculada o manual
-let angle1 = 0;                 // ángulo al punto 1 (suelo)
-let angle2 = 0;                 // ángulo al punto 2 (marca alta)
+let wallDistManual = null;
+let wallDistM = 0;
+let angle1 = 0;             // ángulo al punto 1 (suelo, negativo)
+let angle2 = 0;             // ángulo al punto 2 (marca alta)
 let resultHeightM = 0;
 
-let baselineAccelZ = null;
-let currentAccelZ = null;
-let orientationHandler = null;
-let motionHandler = null;
-let cameraStream = null;
+/* ============================================================
+   FUSIÓN DE SENSORES (giróscopo + acelerómetro)
+   ============================================================ */
+let pitchFused = 0;         // pitch filtrado en grados (-90..+90, 0 = horizontal)
+let gyroBetaPrev = null;
+let lastMotionT = 0;
+let accelPitch = 0;
+let gyroPitch = 0;
+let fusedReady = false;
+const ALPHA = 0.98;         // peso del giróscopo
+const GYRO_DEADZONE = 0.05; // rad/s (evita deriva por ruido)
 
+let motionHandler = null;
+let orientationHandler = null;
+let cameraStream = null;
+let calibSamples = 0;
+let calibSumPitch = 0;
+
+/* ============================================================
+   DOM
+   ============================================================ */
 const $ = id => document.getElementById(id);
-const statusEl   = $('status');
-const displayEl  = $('display');
+const statusEl = $('status');
+const displayEl = $('display');
 const subDisplayEl = $('sub-display');
 const camContainer = $('cam-container');
-const video      = $('video');
-const horizonEl  = $('horizon');
-const lensInput  = $('lens-height');
-const wallInput  = $('wall-dist');
+const video = $('video');
+const horizonEl = $('horizon');
+const lensInput = $('lens-height');
+const wallInput = $('wall-dist');
+const calibInfo = $('calib-info');
 
 const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const toDeg = r => r * 180 / Math.PI;
+const toRad = d => d * Math.PI / 180;
 
 function setStatus(t, c){ statusEl.textContent = t; statusEl.style.color = c || 'var(--accent-yellow)'; }
 
-// ---------- Cámara ----------
+/* ============================================================
+   CÁMARA
+   ============================================================ */
 async function initCamera(){
   if (cameraStream) return;
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({
-      video:{ facingMode:{ ideal:'environment' } }, audio:false
+      video:{ facingMode:{ ideal:'environment' }, width:{ideal:1280}, height:{ideal:720} },
+      audio:false
     });
     video.srcObject = cameraStream;
-  } catch {
+    await video.play().catch(()=>{});
+  } catch (err){
     setStatus('ERROR DE CÁMARA / REQUIERE HTTPS', 'var(--alert-red)');
-    subDisplayEl.textContent = 'SIN CÁMARA: usa modo SENSORES';
+    subDisplayEl.textContent = 'SIN CÁMARA — usa modo SENSORES';
   }
 }
 function stopCamera(){
-  if (cameraStream){ cameraStream.getTracks().forEach(t=>t.stop()); cameraStream=null; video.srcObject=null; }
+  if (cameraStream){
+    cameraStream.getTracks().forEach(t=>t.stop());
+    cameraStream = null;
+    video.srcObject = null;
+  }
 }
 
-// ---------- Sensores ----------
+/* ============================================================
+   PERMISOS + LISTENERS
+   ============================================================ */
 async function ensureSensorPermission(){
-  if (typeof DeviceOrientationEvent !== 'undefined' &&
-      typeof DeviceOrientationEvent.requestPermission === 'function'){
-    try { return (await DeviceOrientationEvent.requestPermission()) === 'granted'; }
-    catch { return false; }
+  // iOS 13+ requiere permiso explícito para DeviceOrientation y DeviceMotion
+  const needOri = typeof DeviceOrientationEvent !== 'undefined' &&
+                  typeof DeviceOrientationEvent.requestPermission === 'function';
+  const needMot = typeof DeviceMotionEvent !== 'undefined' &&
+                  typeof DeviceMotionEvent.requestPermission === 'function';
+  try {
+    if (needOri) await DeviceOrientationEvent.requestPermission();
+    if (needMot) await DeviceMotionEvent.requestPermission();
+  } catch (e){
+    console.warn('Permiso sensores:', e);
   }
-  return true;
 }
+
 function attachSensors(){
-  if (orientationHandler) return;
-  orientationHandler = handleOrientation;
-  motionHandler = handleMotion;
-  window.addEventListener('deviceorientation', orientationHandler, true);
-  window.addEventListener('devicemotion', motionHandler, true);
+  if (!motionHandler){
+    motionHandler = handleMotion;
+    window.addEventListener('devicemotion', motionHandler, true);
+  }
+  if (!orientationHandler){
+    orientationHandler = handleOrientationFallback;
+    window.addEventListener('deviceorientation', orientationHandler, true);
+  }
 }
 function detachSensors(){
-  if (orientationHandler) window.removeEventListener('deviceorientation', orientationHandler, true);
-  if (motionHandler) window.removeEventListener('devicemotion', motionHandler, true);
-  orientationHandler = null; motionHandler = null;
+  if (motionHandler){ window.removeEventListener('devicemotion', motionHandler, true); motionHandler = null; }
+  if (orientationHandler){ window.removeEventListener('deviceorientation', orientationHandler, true); orientationHandler = null; }
 }
 
-// ---------- Ángulo respecto a la HORIZONTAL ----------
-// Devuelve grados: 0 = apuntando al horizonte, + hacia arriba, - hacia abajo.
-function angleFromHorizontal(beta){
-  // beta: 0..180 típicamente al usar el móvil en vertical.
-  // 90 = lente horizontal. <90 = apuntando arriba, >90 = apuntando abajo.
-  return 90 - beta;
-}
+/* ============================================================
+   FUSIÓN: devicemotion trae aceleración + rotación
+   ============================================================ */
+function handleMotion(e){
+  const now = performance.now();
+  const dt = lastMotionT ? (now - lastMotionT) / 1000 : 0;
+  lastMotionT = now;
+  if (dt <= 0 || dt > 0.5) return; // ignora saltos
 
-// ---------- Cálculo de altura de dos puntos ----------
-// H  = altura lente sobre suelo (m)
-// θ1 = ángulo al suelo (negativo, p.ej. -35°)
-// θ2 = ángulo a la marca alta (positivo, p.ej. +20°)
-// d  = H / tan(|θ1|)  → distancia horizontal a la pared
-// h2 = d * tan(θ2)     → altura de la marca sobre la lente
-// Altura total = H + h2
-function computeTwoPointHeight(){
-  const t1 = Math.abs(angle1) * Math.PI/180; // al suelo (positivo)
-  const t2 = angle2 * Math.PI/180;           // a la marca (puede ser + o -)
+  const acc = e.accelerationIncludingGravity;
+  const rot = e.rotationRate;
 
-  if (t1 < 5*Math.PI/180){
-    return { ok:false, msg:'ÁNGULO AL SUELO MUY PEQUEÑO' };
+  // --- 1) Pitch del acelerómetro (absoluto, sin deriva) ---
+  if (acc && acc.x !== null && acc.y !== null && acc.z !== null){
+    // Ángulo de la lente respecto a la horizontal.
+    // Con el móvil en vertical (pantalla al frente, cámara al frente):
+    //   acc.z ≈ -9.8 (gravedad hacia -z si cámara trasera apunta al frente)
+    //   acc.y ≈ 0
+    // Al inclinar hacia el suelo, acc.y crece.
+    // pitch = atan2(-acc.y, -acc.z)  →  0 = horizontal, + = hacia arriba
+    const pitchRad = Math.atan2(-acc.y, -acc.z);
+    accelPitch = toDeg(pitchRad);
   }
-  if (Math.abs(angle2) < 2){
+
+  // --- 2) Integrar giróscopo en el eje X (pitch) ---
+  if (rot && rot.beta !== null){
+    let rate = rot.beta; // rad/s en eje X (pitch al girar el móvil arriba/abajo)
+    if (Math.abs(rate) < GYRO_DEADZONE) rate = 0;
+    gyroPitch += toDeg(rate) * dt;
+  }
+
+  // --- 3) Filtro complementario ---
+  if (!fusedReady){
+    // Primera lectura: inicializar con acelerómetro
+    pitchFused = accelPitch;
+    gyroPitch = accelPitch;
+    fusedReady = true;
+    calibSamples = 0;
+    calibSumPitch = 0;
+  } else {
+    // Corrige deriva del giro con el absoluto del acelerómetro
+    gyroPitch = ALPHA * gyroPitch + (1 - ALPHA) * accelPitch;
+    pitchFused = gyroPitch;
+  }
+
+  // --- 4) Calibración visual (primeros 30 samples) ---
+  if (calibSamples < 30){
+    calibSumPitch += pitchFused;
+    calibSamples++;
+    if (calibSamples === 30){
+      const avg = calibSumPitch / 30;
+      calibInfo.textContent = `CALIBRACIÓN OK · PITCH REF ${avg.toFixed(1)}°`;
+      calibInfo.classList.add('ok');
+    }
+  }
+
+  updateDisplayFromPitch();
+}
+
+/* Fallback si devicemotion no da rotationRate (algunos Android) */
+function handleOrientationFallback(e){
+  if (e.beta === null) return;
+  // beta: -180..180, 90 = móvil vertical
+  const pitch = 90 - Math.abs(e.beta) > 0 ? 90 - e.beta : e.beta - 90;
+  // Solo lo usamos si no hay fusión activa
+  if (!fusedReady){
+    pitchFused = 90 - e.beta;
+    updateDisplayFromPitch();
+  }
+}
+
+/* ============================================================
+   ACTUALIZACIÓN DE UI SEGÚN PITCH
+   ============================================================ */
+function updateDisplayFromPitch(){
+  // Línea de horizonte: 0° = centro, + arriba, - abajo
+  if (horizonEl){
+    const pct = clamp(50 - pitchFused * 0.55, 5, 95);
+    horizonEl.style.top = pct + '%';
+  }
+
+  if (phase === 'waiting-p2'){
+    angle2 = pitchFused;
+    // Altura proyectada en vivo (marca sobre la lente)
+    let liveH = 0;
+    if (wallDistM > 0){
+      liveH = lensHeightM + wallDistM * Math.tan(toRad(angle2));
+    }
+    const liveVal = unit === 'm' ? liveH.toFixed(2) : (liveH*100).toFixed(0);
+    displayEl.textContent = String(liveVal).padStart(unit==='m'?5:5,'0');
+    subDisplayEl.textContent = `P2 ${angle2.toFixed(1)}° · d ${wallDistM.toFixed(2)}m`;
+  } else if (phase === 'idle'){
+    subDisplayEl.textContent = `PITCH ${pitchFused.toFixed(1)}° · APUNTA AL SUELO`;
+  }
+}
+
+/* ============================================================
+   CÁLCULO DE ALTURA (DOS PUNTOS)
+   ============================================================ */
+function computeTwoPointHeight(){
+  const t1 = Math.abs(angle1) * Math.PI / 180;
+  const t2 = angle2 * Math.PI / 180;
+
+  if (t1 < 3 * Math.PI / 180){
+    return { ok:false, msg:'ÁNGULO AL SUELO MUY PEQUEÑO — ACÉRCATE' };
+  }
+  if (Math.abs(angle2) < 0.5){
     return { ok:false, msg:'APUNTA A LA MARCA ALTA' };
   }
 
-  // Distancia horizontal
   let d;
   if (wallDistManual != null && wallDistManual > 0){
     d = wallDistManual;
@@ -106,145 +335,98 @@ function computeTwoPointHeight(){
   }
   wallDistM = d;
 
-  // Altura de la marca sobre la lente
   const h2 = d * Math.tan(t2);
   const total = lensHeightM + h2;
 
+  if (!isFinite(total) || total < 0 || total > 5){
+    return { ok:false, msg:'LECTURA FUERA DE RANGO (0–5 m)' };
+  }
   return { ok:true, total, h2, d };
 }
 
-// ---------- Handler orientación (modo cámara) ----------
-function handleOrientation(e){
-  if (e.beta === null) return;
-  pitchAngle = e.beta;
-  const angH = angleFromHorizontal(pitchAngle); // -90..+90 aprox
-
-  // Línea de horizonte visual
-  if (horizonEl){
-    const pct = clamp(50 + angH * 0.55, 5, 95);
-    horizonEl.style.top = pct + '%';
-  }
-
-  // En fase "waiting-p2" mostramos en vivo el ángulo al punto 2
-  if (phase === 'waiting-p2'){
-    angle2 = angH;
-    subDisplayEl.textContent =
-      `P2: ${angH.toFixed(1)}° · d≈${wallDistM.toFixed(2)}m`;
-  }
-
-  // En fase idle (esperando P1) mostramos ángulo actual
-  if (phase === 'idle'){
-    subDisplayEl.textContent = `ÁNG: ${angH.toFixed(1)}° · APUNTA AL SUELO`;
-  }
-}
-
-// ---------- Handler acelerómetro (modo sensores) ----------
-// Misma lógica: usamos la componente de gravedad para estimar inclinación
-// respecto a la horizontal, pero necesitamos un "cero" horizontal.
-// Estrategia: pedir al usuario que mantenga el móvil horizontal al empezar.
-function handleMotion(e){
-  const acc = e.accelerationIncludingGravity;
-  if (!acc || acc.z === null) return;
-  currentAccelZ = acc.z;
-
-  if (baselineAccelZ === null){
-    baselineAccelZ = currentAccelZ;
-    return;
-  }
-  // Diferencia → ángulo aproximado respecto a la horizontal
-  const diff = currentAccelZ - baselineAccelZ;
-  const angRad = Math.asin(clamp(diff/9.81, -1, 1));
-  const angH = angRad * 180/Math.PI;
-
-  if (phase === 'waiting-p2'){ angle2 = angH; subDisplayEl.textContent = `P2: ${angH.toFixed(1)}°`; }
-  if (phase === 'idle'){ subDisplayEl.textContent = `ÁNG: ${angH.toFixed(1)}° · APUNTA AL SUELO`; }
-}
-
-// ---------- Modos ----------
+/* ============================================================
+   MODOS
+   ============================================================ */
 async function setMode(newMode){
   if (mode === newMode) return;
+  const prev = mode;
   mode = newMode;
   resetMeasurement();
-  $('tab-cam').classList.toggle('active', mode==='cam');
-  $('tab-acc').classList.toggle('active', mode==='acc');
-  camContainer.classList.toggle('active', mode==='cam');
 
+  $('tab-cam').classList.toggle('active', mode === 'cam');
+  $('tab-acc').classList.toggle('active', mode === 'acc');
+  camContainer.classList.toggle('active', mode === 'cam');
+
+  await ensureSensorPermission();
   detachSensors();
-  const ok = await ensureSensorPermission();
-  if (!ok){ setStatus('PERMISO DE SENSORES DENEGADO', 'var(--alert-red)'); return; }
   attachSensors();
 
-  if (mode === 'cam'){ setStatus('MODO CÁMARA'); await initCamera(); }
-  else { setStatus('MODO SENSORES (HORIZONTAL = 0°)'); stopCamera(); }
+  if (mode === 'cam'){
+    setStatus('MODO CÁMARA');
+    await initCamera();
+  } else {
+    setStatus('MODO SENSORES');
+    stopCamera();
+  }
 }
 
 function resetMeasurement(){
-  phase = 'idle'; angle1 = 0; angle2 = 0; resultHeightM = 0;
-  wallDistM = 0;
-  displayEl.textContent = unit==='m' ? '00.00' : '000.0';
+  phase = 'idle';
+  angle1 = 0; angle2 = 0; resultHeightM = 0; wallDistM = 0;
+  displayEl.textContent = unit === 'm' ? '00.00' : '000.0';
   subDisplayEl.textContent = 'APUNTA AL SUELO Y MARCA P1';
   setStatus('LISTO PARA MEDIR');
 }
 
-// ---------- Botones ----------
-$('tab-cam').addEventListener('click', ()=>setMode('cam'));
-$('tab-acc').addEventListener('click', ()=>setMode('acc'));
-$('unit-btn').addEventListener('click', ()=>{
-  unit = unit==='m' ? 'cm' : 'm';
-  $('unit-m').classList.toggle('active', unit==='m');
-  $('unit-cm').classList.toggle('active', unit==='cm');
-  renderResult();
-});
+/* ============================================================
+   BOTONES
+   ============================================================ */
+$('tab-cam').addEventListener('click', () => setMode('cam'));
+$('tab-acc').addEventListener('click', () => setMode('acc'));
 $('reset-btn').addEventListener('click', resetMeasurement);
 
-lensInput.addEventListener('input', ()=>{
-  const v = parseFloat(lensInput.value);
-  if (isFinite(v) && v>=0.3 && v<=2.5) lensHeightM = v;
+$('unit-btn').addEventListener('click', () => {
+  unit = unit === 'm' ? 'cm' : 'm';
+  $('unit-m').classList.toggle('active', unit === 'm');
+  $('unit-cm').classList.toggle('active', unit === 'cm');
+  if (phase === 'done') renderResult();
 });
-wallInput.addEventListener('input', ()=>{
+
+lensInput.addEventListener('input', () => {
+  const v = parseFloat(lensInput.value);
+  if (isFinite(v) && v >= 0.3 && v <= 2.5) lensHeightM = v;
+});
+wallInput.addEventListener('input', () => {
   const v = parseFloat(wallInput.value);
-  wallDistManual = (isFinite(v) && v>0) ? v : null;
+  wallDistManual = (isFinite(v) && v > 0) ? v : null;
 });
 
 // P1: capturar ángulo al suelo
-$('action-btn').addEventListener('click', ()=>{
-  if (mode === 'cam'){
-    const angH = angleFromHorizontal(pitchAngle);
-    if (angH > -5){
-      setStatus('APUNTA MÁS ABAJO AL SUELO', 'var(--alert-red)');
-      return;
-    }
-    angle1 = angH;
-    // distancia horizontal
-    const t1 = Math.abs(angle1)*Math.PI/180;
-    wallDistM = (wallDistManual ?? lensHeightM / Math.tan(t1));
-    phase = 'waiting-p2';
-    setStatus('P1 OK — AHORA APUNTA A LA MARCA ALTA');
-    subDisplayEl.textContent = `d≈${wallDistM.toFixed(2)}m · SUBE A LA MARCA`;
-  } else {
-    // sensores: forzar cero en P1
-    baselineAccelZ = currentAccelZ;
-    angle1 = 0;          // por definición la base es el cero horizontal
-    wallDistM = wallDistManual ?? 0;
-    if (!wallDistM){
-      setStatus('INTRODUCE DISTANCIA A LA PARED', 'var(--alert-red)');
-      return;
-    }
-    phase = 'waiting-p2';
-    setStatus('BASE REGISTRADA — APUNTA A LA MARCA ALTA');
+$('action-btn').addEventListener('click', () => {
+  if (!fusedReady){
+    setStatus('SENSORES AÚN INICIALIZANDO…', 'var(--alert-red)');
+    return;
   }
+  if (pitchFused > -3){
+    setStatus('APUNTA MÁS ABAJO AL SUELO', 'var(--alert-red)');
+    return;
+  }
+  angle1 = pitchFused;
+  const t1 = Math.abs(angle1) * Math.PI / 180;
+  wallDistM = (wallDistManual ?? lensHeightM / Math.tan(t1));
+  phase = 'waiting-p2';
+  setStatus('P1 OK — SUBE A LA MARCA ALTA');
+  subDisplayEl.textContent = `d≈${wallDistM.toFixed(2)}m · SUBE A LA MARCA`;
 });
 
 // P2: capturar ángulo a la marca y calcular
-$('lock-btn').addEventListener('click', ()=>{
+$('lock-btn').addEventListener('click', () => {
   if (phase !== 'waiting-p2'){
     setStatus('PRIMERO MARCA P1 (SUELO)', 'var(--alert-red)');
     return;
   }
-  if (mode === 'cam') angle2 = angleFromHorizontal(pitchAngle);
-  // en acc, angle2 ya viene de handleMotion
-
-  if (Math.abs(angle2) < 2){
+  angle2 = pitchFused;
+  if (Math.abs(angle2) < 0.5){
     setStatus('APUNTA A LA MARCA ALTA ANTES DE CAPTURAR', 'var(--alert-red)');
     return;
   }
@@ -252,20 +434,32 @@ $('lock-btn').addEventListener('click', ()=>{
   const r = computeTwoPointHeight();
   if (!r.ok){ setStatus(r.msg, 'var(--alert-red)'); return; }
 
-  resultHeightM = clamp(r.total, 0, 30);
+  resultHeightM = clamp(r.total, 0, 5);
   phase = 'done';
   setStatus('ALTURA MEDIDA ✓', 'var(--accent-yellow)');
-  subDisplayEl.textContent = `P1 ${angle1.toFixed(0)}° · P2 ${angle2.toFixed(0)}° · d ${r.d.toFixed(2)}m`;
+  subDisplayEl.textContent = `P1 ${angle1.toFixed(1)}° · P2 ${angle2.toFixed(1)}° · d ${r.d.toFixed(2)}m`;
   renderResult();
 });
 
 function renderResult(){
   let val = resultHeightM;
-  if (unit === 'cm'){ displayEl.textContent = (val*100).toFixed(1).padStart(5,'0'); }
-  else { displayEl.textContent = val.toFixed(2).padStart(5,'0'); }
+  if (unit === 'cm'){
+    displayEl.textContent = (val * 100).toFixed(1).padStart(5, '0');
+  } else {
+    displayEl.textContent = val.toFixed(2).padStart(5, '0');
+  }
 }
 
-// ---------- Arranque ----------
-(async function boot(){ resetMeasurement(); await setMode('cam'); })();
-window.addEventListener('pagehide', ()=>{ detachSensors(); stopCamera(); });
+/* ============================================================
+   ARRANQUE
+   ============================================================ */
+(async function boot(){
+  resetMeasurement();
+  await setMode('cam');       // mode = null → sí entra y activa cámara
+  attachSensors();            // asegura listeners incluso si setMode cambió
+})();
+
+window.addEventListener('pagehide', () => { detachSensors(); stopCamera(); });
 </script>
+</body>
+</html>
