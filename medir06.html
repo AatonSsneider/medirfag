@@ -1,0 +1,271 @@
+<script>
+'use strict';
+
+let mode = 'cam';               // 'cam' o 'acc'
+let unit = 'm';
+let phase = 'idle';             // 'idle' | 'waiting-p2' | 'done'
+let pitchAngle = 0;
+let lensHeightM = 1.50;
+let wallDistManual = null;      // si el usuario la introduce
+let wallDistM = 0;              // calculada o manual
+let angle1 = 0;                 // ángulo al punto 1 (suelo)
+let angle2 = 0;                 // ángulo al punto 2 (marca alta)
+let resultHeightM = 0;
+
+let baselineAccelZ = null;
+let currentAccelZ = null;
+let orientationHandler = null;
+let motionHandler = null;
+let cameraStream = null;
+
+const $ = id => document.getElementById(id);
+const statusEl   = $('status');
+const displayEl  = $('display');
+const subDisplayEl = $('sub-display');
+const camContainer = $('cam-container');
+const video      = $('video');
+const horizonEl  = $('horizon');
+const lensInput  = $('lens-height');
+const wallInput  = $('wall-dist');
+
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+function setStatus(t, c){ statusEl.textContent = t; statusEl.style.color = c || 'var(--accent-yellow)'; }
+
+// ---------- Cámara ----------
+async function initCamera(){
+  if (cameraStream) return;
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:{ ideal:'environment' } }, audio:false
+    });
+    video.srcObject = cameraStream;
+  } catch {
+    setStatus('ERROR DE CÁMARA / REQUIERE HTTPS', 'var(--alert-red)');
+    subDisplayEl.textContent = 'SIN CÁMARA: usa modo SENSORES';
+  }
+}
+function stopCamera(){
+  if (cameraStream){ cameraStream.getTracks().forEach(t=>t.stop()); cameraStream=null; video.srcObject=null; }
+}
+
+// ---------- Sensores ----------
+async function ensureSensorPermission(){
+  if (typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function'){
+    try { return (await DeviceOrientationEvent.requestPermission()) === 'granted'; }
+    catch { return false; }
+  }
+  return true;
+}
+function attachSensors(){
+  if (orientationHandler) return;
+  orientationHandler = handleOrientation;
+  motionHandler = handleMotion;
+  window.addEventListener('deviceorientation', orientationHandler, true);
+  window.addEventListener('devicemotion', motionHandler, true);
+}
+function detachSensors(){
+  if (orientationHandler) window.removeEventListener('deviceorientation', orientationHandler, true);
+  if (motionHandler) window.removeEventListener('devicemotion', motionHandler, true);
+  orientationHandler = null; motionHandler = null;
+}
+
+// ---------- Ángulo respecto a la HORIZONTAL ----------
+// Devuelve grados: 0 = apuntando al horizonte, + hacia arriba, - hacia abajo.
+function angleFromHorizontal(beta){
+  // beta: 0..180 típicamente al usar el móvil en vertical.
+  // 90 = lente horizontal. <90 = apuntando arriba, >90 = apuntando abajo.
+  return 90 - beta;
+}
+
+// ---------- Cálculo de altura de dos puntos ----------
+// H  = altura lente sobre suelo (m)
+// θ1 = ángulo al suelo (negativo, p.ej. -35°)
+// θ2 = ángulo a la marca alta (positivo, p.ej. +20°)
+// d  = H / tan(|θ1|)  → distancia horizontal a la pared
+// h2 = d * tan(θ2)     → altura de la marca sobre la lente
+// Altura total = H + h2
+function computeTwoPointHeight(){
+  const t1 = Math.abs(angle1) * Math.PI/180; // al suelo (positivo)
+  const t2 = angle2 * Math.PI/180;           // a la marca (puede ser + o -)
+
+  if (t1 < 5*Math.PI/180){
+    return { ok:false, msg:'ÁNGULO AL SUELO MUY PEQUEÑO' };
+  }
+  if (Math.abs(angle2) < 2){
+    return { ok:false, msg:'APUNTA A LA MARCA ALTA' };
+  }
+
+  // Distancia horizontal
+  let d;
+  if (wallDistManual != null && wallDistManual > 0){
+    d = wallDistManual;
+  } else {
+    d = lensHeightM / Math.tan(t1);
+  }
+  wallDistM = d;
+
+  // Altura de la marca sobre la lente
+  const h2 = d * Math.tan(t2);
+  const total = lensHeightM + h2;
+
+  return { ok:true, total, h2, d };
+}
+
+// ---------- Handler orientación (modo cámara) ----------
+function handleOrientation(e){
+  if (e.beta === null) return;
+  pitchAngle = e.beta;
+  const angH = angleFromHorizontal(pitchAngle); // -90..+90 aprox
+
+  // Línea de horizonte visual
+  if (horizonEl){
+    const pct = clamp(50 + angH * 0.55, 5, 95);
+    horizonEl.style.top = pct + '%';
+  }
+
+  // En fase "waiting-p2" mostramos en vivo el ángulo al punto 2
+  if (phase === 'waiting-p2'){
+    angle2 = angH;
+    subDisplayEl.textContent =
+      `P2: ${angH.toFixed(1)}° · d≈${wallDistM.toFixed(2)}m`;
+  }
+
+  // En fase idle (esperando P1) mostramos ángulo actual
+  if (phase === 'idle'){
+    subDisplayEl.textContent = `ÁNG: ${angH.toFixed(1)}° · APUNTA AL SUELO`;
+  }
+}
+
+// ---------- Handler acelerómetro (modo sensores) ----------
+// Misma lógica: usamos la componente de gravedad para estimar inclinación
+// respecto a la horizontal, pero necesitamos un "cero" horizontal.
+// Estrategia: pedir al usuario que mantenga el móvil horizontal al empezar.
+function handleMotion(e){
+  const acc = e.accelerationIncludingGravity;
+  if (!acc || acc.z === null) return;
+  currentAccelZ = acc.z;
+
+  if (baselineAccelZ === null){
+    baselineAccelZ = currentAccelZ;
+    return;
+  }
+  // Diferencia → ángulo aproximado respecto a la horizontal
+  const diff = currentAccelZ - baselineAccelZ;
+  const angRad = Math.asin(clamp(diff/9.81, -1, 1));
+  const angH = angRad * 180/Math.PI;
+
+  if (phase === 'waiting-p2'){ angle2 = angH; subDisplayEl.textContent = `P2: ${angH.toFixed(1)}°`; }
+  if (phase === 'idle'){ subDisplayEl.textContent = `ÁNG: ${angH.toFixed(1)}° · APUNTA AL SUELO`; }
+}
+
+// ---------- Modos ----------
+async function setMode(newMode){
+  if (mode === newMode) return;
+  mode = newMode;
+  resetMeasurement();
+  $('tab-cam').classList.toggle('active', mode==='cam');
+  $('tab-acc').classList.toggle('active', mode==='acc');
+  camContainer.classList.toggle('active', mode==='cam');
+
+  detachSensors();
+  const ok = await ensureSensorPermission();
+  if (!ok){ setStatus('PERMISO DE SENSORES DENEGADO', 'var(--alert-red)'); return; }
+  attachSensors();
+
+  if (mode === 'cam'){ setStatus('MODO CÁMARA'); await initCamera(); }
+  else { setStatus('MODO SENSORES (HORIZONTAL = 0°)'); stopCamera(); }
+}
+
+function resetMeasurement(){
+  phase = 'idle'; angle1 = 0; angle2 = 0; resultHeightM = 0;
+  wallDistM = 0;
+  displayEl.textContent = unit==='m' ? '00.00' : '000.0';
+  subDisplayEl.textContent = 'APUNTA AL SUELO Y MARCA P1';
+  setStatus('LISTO PARA MEDIR');
+}
+
+// ---------- Botones ----------
+$('tab-cam').addEventListener('click', ()=>setMode('cam'));
+$('tab-acc').addEventListener('click', ()=>setMode('acc'));
+$('unit-btn').addEventListener('click', ()=>{
+  unit = unit==='m' ? 'cm' : 'm';
+  $('unit-m').classList.toggle('active', unit==='m');
+  $('unit-cm').classList.toggle('active', unit==='cm');
+  renderResult();
+});
+$('reset-btn').addEventListener('click', resetMeasurement);
+
+lensInput.addEventListener('input', ()=>{
+  const v = parseFloat(lensInput.value);
+  if (isFinite(v) && v>=0.3 && v<=2.5) lensHeightM = v;
+});
+wallInput.addEventListener('input', ()=>{
+  const v = parseFloat(wallInput.value);
+  wallDistManual = (isFinite(v) && v>0) ? v : null;
+});
+
+// P1: capturar ángulo al suelo
+$('action-btn').addEventListener('click', ()=>{
+  if (mode === 'cam'){
+    const angH = angleFromHorizontal(pitchAngle);
+    if (angH > -5){
+      setStatus('APUNTA MÁS ABAJO AL SUELO', 'var(--alert-red)');
+      return;
+    }
+    angle1 = angH;
+    // distancia horizontal
+    const t1 = Math.abs(angle1)*Math.PI/180;
+    wallDistM = (wallDistManual ?? lensHeightM / Math.tan(t1));
+    phase = 'waiting-p2';
+    setStatus('P1 OK — AHORA APUNTA A LA MARCA ALTA');
+    subDisplayEl.textContent = `d≈${wallDistM.toFixed(2)}m · SUBE A LA MARCA`;
+  } else {
+    // sensores: forzar cero en P1
+    baselineAccelZ = currentAccelZ;
+    angle1 = 0;          // por definición la base es el cero horizontal
+    wallDistM = wallDistManual ?? 0;
+    if (!wallDistM){
+      setStatus('INTRODUCE DISTANCIA A LA PARED', 'var(--alert-red)');
+      return;
+    }
+    phase = 'waiting-p2';
+    setStatus('BASE REGISTRADA — APUNTA A LA MARCA ALTA');
+  }
+});
+
+// P2: capturar ángulo a la marca y calcular
+$('lock-btn').addEventListener('click', ()=>{
+  if (phase !== 'waiting-p2'){
+    setStatus('PRIMERO MARCA P1 (SUELO)', 'var(--alert-red)');
+    return;
+  }
+  if (mode === 'cam') angle2 = angleFromHorizontal(pitchAngle);
+  // en acc, angle2 ya viene de handleMotion
+
+  if (Math.abs(angle2) < 2){
+    setStatus('APUNTA A LA MARCA ALTA ANTES DE CAPTURAR', 'var(--alert-red)');
+    return;
+  }
+
+  const r = computeTwoPointHeight();
+  if (!r.ok){ setStatus(r.msg, 'var(--alert-red)'); return; }
+
+  resultHeightM = clamp(r.total, 0, 30);
+  phase = 'done';
+  setStatus('ALTURA MEDIDA ✓', 'var(--accent-yellow)');
+  subDisplayEl.textContent = `P1 ${angle1.toFixed(0)}° · P2 ${angle2.toFixed(0)}° · d ${r.d.toFixed(2)}m`;
+  renderResult();
+});
+
+function renderResult(){
+  let val = resultHeightM;
+  if (unit === 'cm'){ displayEl.textContent = (val*100).toFixed(1).padStart(5,'0'); }
+  else { displayEl.textContent = val.toFixed(2).padStart(5,'0'); }
+}
+
+// ---------- Arranque ----------
+(async function boot(){ resetMeasurement(); await setMode('cam'); })();
+window.addEventListener('pagehide', ()=>{ detachSensors(); stopCamera(); });
+</script>
