@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e14">
+<title>Cinta Métrica 80s — Medición asistida</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+:root{--bg:#0a0e14;--panel:#161b22;--screen:#031303;--green:#33ff33;--dim:#176317;--yellow:#ffff33;--cyan:#33ffff;--red:#ff5555;--line:#30363d}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:14px;background:var(--bg);color:var(--green);font-family:'VT323',monospace;display:flex;justify-content:center;align-items:flex-start}
+button,input,select{font:inherit}
+.app{width:min(100%,760px);background:var(--panel);border:4px solid var(--line);border-radius:15px;padding:clamp(12px,3vw,22px);box-shadow:0 12px 32px #000b}
+h1{margin:0 0 12px;text-align:center;color:var(--yellow);font-size:clamp(28px,6vw,42px);letter-spacing:2px;text-shadow:0 0 8px #ffff3366}
+.tabs,.subtabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+button{border:2px solid var(--line);border-radius:7px;padding:10px 8px;background:#0d1117;color:var(--green);cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+button.active{border-color:var(--green);background:#031303;box-shadow:inset 0 0 10px #33ff3322}
+button:disabled{opacity:.45;cursor:not-allowed}
+.primary{background:#238636;color:white;border:0;box-shadow:0 4px #195d25}
+.danger{background:#b62324;color:white;border:0;box-shadow:0 4px #7f1d1d}
+.secondary{background:#30363d;color:#fff}
+.screen{background:var(--screen);border:3px solid var(--dim);border-radius:9px;padding:14px;text-align:center;box-shadow:inset 0 0 18px #33ff3320;margin:12px 0}
+.status{font-size:clamp(18px,4vw,24px);color:var(--yellow);min-height:1.2em}
+.readout{font-size:clamp(62px,15vw,104px);line-height:.95;color:var(--green);text-shadow:0 0 10px #33ff3377;margin:8px 0;overflow-wrap:anywhere}
+.subreadout{font-size:clamp(18px,4vw,25px);color:var(--cyan);min-height:1.2em}
+.units{margin-top:8px;font-size:22px;color:var(--dim)}
+.units .selected{color:var(--green);text-shadow:0 0 6px var(--green)}
+.camera-box{display:none;position:relative;width:100%;background:#000;border:2px solid var(--dim);border-radius:8px;overflow:hidden;margin:10px 0;aspect-ratio:4/3}
+.camera-box.show{display:block}
+video,canvas#snapshot{display:block;width:100%;height:100%;object-fit:contain;background:#000}
+.crosshair{position:absolute;left:50%;top:50%;width:28px;height:28px;border:2px solid var(--cyan);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.field{display:flex;flex-direction:column;gap:4px;text-align:left;color:var(--cyan);font-size:19px}
+input,select{width:100%;min-width:0;background:#080d08;color:var(--green);border:2px solid var(--dim);border-radius:6px;padding:9px;font-size:20px}
+.controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}
+.controls .wide{grid-column:1/-1}
+.panel{border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0;background:#10161d}
+.panel h2{font-size:23px;color:var(--yellow);margin:0 0 8px}
+.note{font-size:18px;line-height:1.2;color:#b5c5b5;margin:8px 0}
+.warn{color:#ffb86b}
+.good{color:var(--green)}
+.hidden{display:none!important}
+#snapshot{touch-action:manipulation;cursor:crosshair}
+.point-list{font-size:18px;color:var(--cyan);text-align:left;min-height:1.2em}
+.footer{text-align:center;color:var(--dim);font-size:16px;margin-top:14px}
+@media(max-width:430px){body{padding:6px}.app{padding:10px;border-width:3px}.grid,.controls{grid-template-columns:1fr}.controls .wide{grid-column:auto}.tabs button{font-size:18px;padding:9px 4px}.readout{font-size:17vw}}
+</style>
+</head>
+<body>
+<main class="app">
+  <h1>CINTA MÉTRICA 80S</h1>
+  <div class="tabs">
+    <button id="tab-camera" class="active">CÁMARA / VISUAL</button>
+    <button id="tab-sensors">SENSORES / INCLINACIÓN</button>
+  </div>
+
+  <section class="screen">
+    <div id="status" class="status">SISTEMA LISTO</div>
+    <div id="readout" class="readout">0.00</div>
+    <div id="subreadout" class="subreadout">Selecciona un método de medición</div>
+    <div class="units"><span id="unit-m" class="selected">METROS</span> &nbsp;|&nbsp; <span id="unit-cm">CM</span></div>
+  </section>
+
+  <section id="camera-section">
+    <div class="subtabs">
+      <button id="cam-trig" class="active">TRIGONOMÉTRICA</button>
+      <button id="cam-visual">REFERENCIA VISUAL</button>
+    </div>
+    <div class="camera-box show" id="camera-box">
+      <video id="video" autoplay muted playsinline></video>
+      <div class="crosshair" id="crosshair"></div>
+    </div>
+    <div id="visual-panel" class="panel hidden">
+      <h2>ESCALA POR REFERENCIA</h2>
+      <p class="note">La referencia y el objeto deben estar aproximadamente en el mismo plano. Captura la imagen y marca con cuatro toques: inicio y final de la referencia, luego inicio y final del objeto.</p>
+      <label class="field">Longitud real de la referencia (cm)
+        <input id="reference-length" type="number" min="0.1" step="0.1" value="30">
+      </label>
+      <div class="controls">
+        <button id="capture" class="primary">CAPTURAR IMAGEN</button>
+        <button id="retake" class="secondary" disabled>NUEVA CAPTURA</button>
+      </div>
+      <canvas id="snapshot" class="hidden"></canvas>
+      <div id="point-list" class="point-list">Puntos: 0/4</div>
+      <button id="calculate-visual" class="primary wide" disabled>CALCULAR MEDIDA</button>
+      <button id="clear-points" class="secondary wide">BORRAR PUNTOS</button>
+    </div>
+    <div id="cam-trig-panel" class="panel">
+      <h2>MEDICIÓN POR ÁNGULO</h2>
+      <p class="note">Apunta al extremo superior del objeto. Introduce la distancia horizontal desde el teléfono hasta el objeto y la altura del lente respecto al suelo. La cámara no mide distancia por sí sola.</p>
+      <div class="grid">
+        <label class="field">Distancia horizontal (m)
+          <input id="cam-distance" type="number" min="0.01" step="0.01" value="3">
+        </label>
+        <label class="field">Altura del lente (m)
+          <input id="cam-eye" type="number" min="0" step="0.01" value="1.5">
+        </label>
+        <label class="field">Ángulo vertical (°)
+          <input id="cam-angle" type="number" step="0.1" value="20">
+        </label>
+        <label class="field">Referencia
+          <select id="cam-direction"><option value="up">Objeto sobre el nivel del lente</option><option value="down">Punto debajo del nivel del lente</option></select>
+        </label>
+      </div>
+      <div class="controls">
+        <button id="read-cam-angle" class="secondary">LEER INCLINACIÓN</button>
+        <button id="calc-cam" class="primary">CALCULAR ALTURA</button>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="start-camera" class="primary">ACTIVAR CÁMARA</button>
+      <button id="stop-camera" class="secondary">APAGAR CÁMARA</button>
+    </div>
+  </section>
+
+  <section id="sensor-section" class="hidden">
+    <div class="subtabs">
+      <button id="sensor-trig" class="active">ALTURA / ÁNGULO</button>
+      <button id="sensor-motion">DESPLAZAMIENTO</button>
+    </div>
+    <div id="sensor-trig-panel" class="panel">
+      <h2>ALTURA MEDIANTE INCLINACIÓN</h2>
+      <p class="note">Usa el inclinómetro del teléfono para obtener el ángulo. Introduce la distancia horizontal conocida y la altura inicial del sensor. Esta es una medición trigonométrica, no una medición directa de distancia.</p>
+      <div class="grid">
+        <label class="field">Distancia horizontal (m)
+          <input id="sensor-distance" type="number" min="0.01" step="0.01" value="3">
+        </label>
+        <label class="field">Altura inicial (m)
+          <input id="sensor-eye" type="number" min="0" step="0.01" value="1.5">
+        </label>
+        <label class="field">Ángulo (°)
+          <input id="sensor-angle" type="number" step="0.1" value="20">
+        </label>
+      </div>
+      <div class="controls">
+        <button id="request-sensors" class="primary">ACTIVAR SENSORES</button>
+        <button id="read-sensor-angle" class="secondary">USAR ÁNGULO ACTUAL</button>
+        <button id="calc-sensor-height" class="primary wide">CALCULAR ALTURA</button>
+      </div>
+    </div>
+    <div id="sensor-motion-panel" class="panel hidden">
+      <h2>DESPLAZAMIENTO VERTICAL EXPERIMENTAL</h2>
+      <p class="note warn">Advertencia: integrar la aceleración produce deriva y errores acumulativos. Esta lectura es experimental, no equivale a una cinta métrica ni garantiza exactitud. Para distancias reales, usa una referencia física o un sensor de distancia.</p>
+      <div class="grid">
+        <label class="field">Duración máxima (s)
+          <input id="motion-duration" type="number" min="1" max="10" value="3">
+        </label>
+        <label class="field">Corrección de deriva
+          <select id="motion-correction"><option value="yes">Suave</option><option value="no">Desactivada</option></select>
+        </label>
+      </div>
+      <div class="controls">
+        <button id="motion-start" class="primary">INICIAR REGISTRO</button>
+        <button id="motion-stop" class="danger" disabled>DETENER / CONGELAR</button>
+        <button id="motion-reset" class="secondary wide">REINICIAR REGISTRO</button>
+      </div>
+      <p id="motion-info" class="note">Mantén el teléfono quieto antes de iniciar. Muévelo verticalmente y detén el registro al terminar.</p>
+    </div>
+  </section>
+
+  <div class="controls">
+    <button id="unit-toggle" class="secondary">CAMBIAR UNIDAD (M / CM)</button>
+    <button id="freeze" class="danger">CONGELAR LECTURA</button>
+    <button id="reset" class="secondary wide">REINICIAR MEDICIÓN</button>
+  </div>
+  <div class="footer">INSTRUMENTO DIGITAL • MEDICIÓN ASISTIDA</div>
+</main>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+let mode='camera', cameraMethod='trig', sensorMethod='trig', unit='m';
+let locked=false, stream=null, orientationAvailable=false, latestBeta=null, latestGamma=null;
+let visualPoints=[], captured=false, motionRunning=false, motionSamples=[], motionLastTime=0, velocity=0, displacement=0, motionStartTime=0, motionTimer=null;
+let currentMeters=0;
+
+function status(message, color='') {
+  $('status').textContent=message;
+  $('status').style.color=color || 'var(--yellow)';
+}
+function showValue(meters, description, isEstimate=false) {
+  if (!Number.isFinite(meters)) { status('DATOS NO VÁLIDOS','var(--red)'); return; }
+  currentMeters=Math.abs(meters);
+  const value=unit==='m' ? currentMeters : currentMeters*100;
+  $('readout').textContent=unit==='m' ? value.toFixed(3) : value.toFixed(1);
+  $('subreadout').textContent=(isEstimate?'≈ ':'')+description;
+}
+function setMode(next) {
+  mode=next; locked=false;
+  $('tab-camera').classList.toggle('active',mode==='camera');
+  $('tab-sensors').classList.toggle('active',mode==='sensors');
+  $('camera-section').classList.toggle('hidden',mode!=='camera');
+  $('sensor-section').classList.toggle('hidden',mode!=='sensors');
+  if(next==='sensors') stopCamera();
+  status(next==='camera'?'MODO CÁMARA':'MODO SENSORES');
+}
+function setCameraMethod(next) {
+  cameraMethod=next;
+  $('cam-trig').classList.toggle('active',next==='trig');
+  $('cam-visual').classList.toggle('active',next==='visual');
+  $('cam-trig-panel').classList.toggle('hidden',next!=='trig');
+  $('visual-panel').classList.toggle('hidden',next!=='visual');
+  $('camera-box').classList.add('show');
+  $('crosshair').classList.toggle('hidden',next==='visual' && captured);
+  status(next==='trig'?'CÁMARA / TRIGONOMETRÍA':'CÁMARA / ESCALA VISUAL');
+}
+function setSensorMethod(next) {
+  sensorMethod=next;
+  $('sensor-trig').classList.toggle('active',next==='trig');
+  $('sensor-motion').classList.toggle('active',next==='motion');
+  $('sensor-trig-panel').classList.toggle('hidden',next!=='trig');
+  $('sensor-motion-panel').classList.toggle('hidden',next!=='motion');
+  status(next==='trig'?'SENSORES / INCLINACIÓN':'SENSORES / DESPLAZAMIENTO');
+}
+function toggleUnit() {
+  unit=unit==='m'?'cm':'m';
+  $('unit-m').classList.toggle('selected',unit==='m');
+  $('unit-cm').classList.toggle('selected',unit==='cm');
+  showValue(currentMeters, $('subreadout').textContent.replace(/^≈ /,''));
+}
+function validPositive(id, allowZero=false) {
+  const n=Number($(id).value);
+  return Number.isFinite(n) && (allowZero?n>=0:n>0) ? n : NaN;
+}
+function calculateTrig(distanceId, eyeId, angleId, directionId, label) {
+  const d=validPositive(distanceId), eye=validPositive(eyeId,true), angle=Number($(angleId).value);
+  if(!Number.isFinite(d)||!Number.isFinite(eye)||!Number.isFinite(angle)||Math.abs(angle)>=89.9) {
+    status('REVISA DISTANCIA, ALTURA Y ÁNGULO','var(--red)'); return;
+  }
+  const vertical=d*Math.tan(Math.abs(angle)*Math.PI/180);
+  const direction=directionId ? $(directionId).value : 'up';
+  const result=direction==='down' ? Math.max(0,eye-vertical) : eye+vertical;
+  showValue(result,label+' • Δ='+vertical.toFixed(2)+' m');
+  status('CÁLCULO TRIGONOMÉTRICO COMPLETADO','var(--green)');
+}
+function handleOrientation(e) {
+  if(e.beta===null || e.beta===undefined) return;
+  latestBeta=e.beta; latestGamma=e.gamma;
+}
+function deviceTiltDegrees() {
+  if(latestBeta===null) return null;
+  // Aproximación para teléfono en orientación vertical (eje beta).
+  return Math.max(-89,Math.min(89,latestBeta));
+}
+async function requestSensors() {
+  try {
+    if(typeof DeviceOrientationEvent==='undefined') throw new Error('Orientación no disponible');
+    if(typeof DeviceOrientationEvent.requestPermission==='function') {
+      const permission=await DeviceOrientationEvent.requestPermission();
+      if(permission!=='granted') throw new Error('Permiso de orientación denegado');
+    }
+    window.addEventListener('deviceorientation',handleOrientation);
+    window.addEventListener('devicemotion',handleMotionForTilt);
+    orientationAvailable=true;
+    status('SENSORES ACTIVOS','var(--green)');
+  } catch(err) { status('SENSOR: '+err.message,'var(--red)'); }
+}
+function handleMotionForTilt(e) {
+  // Reservado para comprobar disponibilidad de movimiento; la inclinación usa deviceorientation.
+}
+function readCameraAngle() {
+  const a=deviceTiltDegrees();
+  if(a===null) { status('ACTIVA SENSORES PARA LEER ÁNGULO','var(--red)'); return; }
+  $('cam-angle').value=Math.abs(a).toFixed(1);
+  status('ÁNGULO COPIADO: '+Math.abs(a).toFixed(1)+'°','var(--green)');
+}
+function readSensorAngle() {
+  const a=deviceTiltDegrees();
+  if(a===null) { status('ACTIVA SENSORES PRIMERO','var(--red)'); return; }
+  $('sensor-angle').value=Math.abs(a).toFixed(1);
+  status('ÁNGULO ACTUAL: '+Math.abs(a).toFixed(1)+'°','var(--green)');
+}
+async function startCamera() {
+  if(!navigator.mediaDevices?.getUserMedia) { status('CÁMARA REQUIERE HTTPS O LOCALHOST','var(--red)'); return; }
+  try {
+    stopCamera();
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+    $('video').srcObject=stream;
+    await $('video').play();
+    status('CÁMARA ACTIVA • '+$('video').videoWidth+'×'+$('video').videoHeight,'var(--green)');
+  } catch(err) { status('ERROR DE CÁMARA: '+err.message,'var(--red)'); }
+}
+function stopCamera() {
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  stream=null; $('video').srcObject=null;
+}
+function captureFrame() {
+  const v=$('video'), c=$('snapshot');
+  if(!stream || !v.videoWidth) { status('ACTIVA LA CÁMARA ANTES DE CAPTURAR','var(--red)'); return; }
+  c.width=v.videoWidth; c.height=v.videoHeight;
+  c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+  c.classList.remove('hidden'); v.classList.add('hidden');
+  $('crosshair').classList.add('hidden');
+  captured=true; visualPoints=[];
+  $('retake').disabled=false; updatePoints();
+  status('IMAGEN CAPTURADA • MARCA 4 PUNTOS','var(--green)');
+}
+function retake() {
+  captured=false; visualPoints=[];
+  $('snapshot').classList.add('hidden'); $('video').classList.remove('hidden');
+  $('crosshair').classList.toggle('hidden',cameraMethod==='visual');
+  updatePoints(); status('LISTO PARA CAPTURAR');
+}
+function updatePoints() {
+  const names=['Referencia: inicio','Referencia: final','Objeto: inicio','Objeto: final'];
+  $('point-list').textContent='Puntos: '+visualPoints.length+'/4'+(visualPoints.length? ' • '+names[visualPoints.length-1]+' marcado':'');
+  $('calculate-visual').disabled=visualPoints.length!==4;
+}
+$('snapshot').addEventListener('pointerdown',e=>{
+  if(!captured || visualPoints.length>=4) return;
+  const c=$('snapshot'), rect=c.getBoundingClientRect();
+  const x=(e.clientX-rect.left)*c.width/rect.width;
+  const y=(e.clientY-rect.top)*c.height/rect.height;
+  visualPoints.push({x,y});
+  const ctx=c.getContext('2d');
+  ctx.fillStyle='#ffff33';ctx.strokeStyle='#33ffff';ctx.lineWidth=Math.max(3,c.width/350);
+  visualPoints.forEach((p,i)=>{ctx.beginPath();ctx.arc(p.x,p.y,Math.max(6,c.width/150),0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#fff';ctx.font=`${Math.max(18,c.width/35)}px monospace`;ctx.fillText(String(i+1),p.x+10,p.y-10);ctx.fillStyle='#ffff33';});
+  updatePoints();
+  if(visualPoints.length===4) status('4 PUNTOS MARCADOS • CALCULA','var(--green)');
+});
+function distance2D(a,b){return Math.hypot(b.x-a.x,b.y-a.y);}
+function calculateVisual() {
+  const real=validPositive('reference-length')/100;
+  if(!Number.isFinite(real)||visualPoints.length!==4){status('FALTA LA REFERENCIA O LOS PUNTOS','var(--red)');return;}
+  const refPixels=distance2D(visualPoints[0],visualPoints[1]);
+  const objPixels=distance2D(visualPoints[2],visualPoints[3]);
+  if(refPixels<3){status('LOS PUNTOS DE REFERENCIA ESTÁN MUY CERCA','var(--red)');return;}
+  const result=real*objPixels/refPixels;
+  showValue(result,'ESCALA VISUAL • '+objPixels.toFixed(0)+' px');
+  status('MEDIDA VISUAL CALCULADA','var(--green)');
+  // Redibuja puntos numerados después de cada cálculo sin acumular marcas.
+  const c=$('snapshot'),ctx=c.getContext('2d');
+  ctx.strokeStyle='#33ffff';ctx.fillStyle='#ffff33';ctx.lineWidth=Math.max(3,c.width/350);
+  visualPoints.forEach((p,i)=>{ctx.beginPath();ctx.arc(p.x,p.y,Math.max(6,c.width/150),0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#fff';ctx.font=`${Math.max(18,c.width/35)}px monospace`;ctx.fillText(String(i+1),p.x+10,p.y-10);ctx.fillStyle='#ffff33';});
+}
+function resetDisplay() {
+  locked=false; currentMeters=0; showValue(0,'LISTO PARA MEDIR');
+  status('MEDICIÓN REINICIADA');
+}
+function freeze() {
+  locked=true;
+  status('LECTURA CONGELADA','var(--yellow)');
+  $('subreadout').textContent='VALOR FIJO';
+}
+
+// Movimiento: integra aceleración lineal vertical; orienta el vector del teléfono con beta/gamma.
+// Sigue siendo aproximado y se presenta expresamente como experimental.
+function handleMotion(e) {
+  if(!motionRunning) return;
+  const now=performance.now();
+  const dt=(now-motionLastTime)/1000;
+  motionLastTime=now;
+  if(dt<=0 || dt>0.15) return;
+  const a=e.acceleration;
+  if(!a || a.x===null || a.y===null || a.z===null) {
+    $('motion-info').textContent='Este dispositivo no entrega aceleración sin gravedad. No se puede calcular el desplazamiento con este sensor.';
+    stopMotion(); return;
+  }
+  const beta=(latestBeta||0)*Math.PI/180, gamma=(latestGamma||0)*Math.PI/180;
+  // Aproximación: componente vertical global a partir de los ejes del dispositivo.
+  const vertical=a.x*Math.sin(gamma)+a.y*Math.sin(beta)+a.z*Math.cos(beta)*Math.cos(gamma);
+  let corrected=vertical;
+  if($('motion-correction').value==='yes') corrected-=Math.sign(corrected)*Math.min(Math.abs(corrected),0.12);
+  velocity+=corrected*dt;
+  displacement+=velocity*dt;
+  if($('motion-correction').value==='yes' && Math.abs(velocity)<0.04) velocity=0;
+  motionSamples.push({t:(now-motionStartTime)/1000,d:displacement});
+  showValue(Math.abs(displacement),'DESPLAZAMIENTO EXPERIMENTAL');
+  $('motion-info').textContent='Tiempo: '+((now-motionStartTime)/1000).toFixed(2)+' s • Velocidad estimada: '+velocity.toFixed(2)+' m/s';
+}
+function startMotion() {
+  const duration=validPositive('motion-duration');
+  if(!Number.isFinite(duration)||duration>10){status('DURACIÓN: USA ENTRE 1 Y 10 SEGUNDOS','var(--red)');return;}
+  if(!orientationAvailable){status('ACTIVA SENSORES ANTES DE INICIAR','var(--red)');return;}
+  if(!('ondevicemotion' in window)){status('SENSOR DE MOVIMIENTO NO DISPONIBLE','var(--red)');return;}
+  velocity=0;displacement=0;motionSamples=[];motionStartTime=performance.now();motionLastTime=motionStartTime;motionRunning=true;
+  window.addEventListener('devicemotion',handleMotion);
+  $('motion-start').disabled=true;$('motion-stop').disabled=false;
+  status('REGISTRANDO MOVIMIENTO','var(--green)');
+  motionTimer=setTimeout(stopMotion,duration*1000);
+}
+function stopMotion() {
+  if(!motionRunning) return;
+  motionRunning=false;clearTimeout(motionTimer);
+  window.removeEventListener('devicemotion',handleMotion);
+  $('motion-start').disabled=false;$('motion-stop').disabled=true;
+  status('REGISTRO DETENIDO • ESTIMACIÓN EXPERIMENTAL','var(--yellow)');
+  $('motion-info').textContent='Desplazamiento estimado: '+Math.abs(displacement).toFixed(3)+' m. Puede desviarse considerablemente; no usar como medida certificada.';
+  showValue(Math.abs(displacement),'DESPLAZAMIENTO ESTIMADO',true);
+}
+function resetMotion() {
+  if(motionRunning) stopMotion();
+  velocity=0;displacement=0;motionSamples=[];
+  showValue(0,'REGISTRO REINICIADO');
+  $('motion-info').textContent='Mantén el teléfono quieto antes de iniciar. Muévelo verticalmente y detén el registro al terminar.';
+}
+$('tab-camera').addEventListener('click',()=>setMode('camera'));
+$('tab-sensors').addEventListener('click',()=>setMode('sensors'));
+$('cam-trig').addEventListener('click',()=>setCameraMethod('trig'));
+$('cam-visual').addEventListener('click',()=>setCameraMethod('visual'));
+$('sensor-trig').addEventListener('click',()=>setSensorMethod('trig'));
+$('sensor-motion').addEventListener('click',()=>setSensorMethod('motion'));
+$('unit-toggle').addEventListener('click',toggleUnit);
+$('freeze').addEventListener('click',freeze);
+$('reset').addEventListener('click',resetDisplay);
+$('start-camera').addEventListener('click',startCamera);
+$('stop-camera').addEventListener('click',()=>{stopCamera();status('CÁMARA APAGADA');});
+$('capture').addEventListener('click',captureFrame);
+$('retake').addEventListener('click',retake);
+$('clear-points').addEventListener('click',()=>{visualPoints=[];if(captured)retake();updatePoints();});
+$('calculate-visual').addEventListener('click',calculateVisual);
+$('calc-cam').addEventListener('click',()=>calculateTrig('cam-distance','cam-eye','cam-angle','cam-direction','ALTURA POR CÁMARA'));
+$('read-cam-angle').addEventListener('click',readCameraAngle);
+$('request-sensors').addEventListener('click',requestSensors);
+$('read-sensor-angle').addEventListener('click',readSensorAngle);
+$('calc-sensor-height').addEventListener('click',()=>calculateTrig('sensor-distance','sensor-eye','sensor-angle',null,'ALTURA POR INCLINACIÓN'));
+$('motion-start').addEventListener('click',startMotion);
+$('motion-stop').addEventListener('click',stopMotion);
+$('motion-reset').addEventListener('click',resetMotion);
+$('cam-angle').addEventListener('change',()=>{});
+$('sensor-angle').addEventListener('change',()=>{});
+window.addEventListener('pagehide',()=>{stopCamera();if(motionRunning)stopMotion();});
+showValue(0,'Selecciona un método de medición');
+})();
+</script>
+</body>
+</html>
