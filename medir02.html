@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cinta Métrica 80s // CAM + IMU</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+
+    :root {
+      --bg-color: #0b0f14;
+      --panel-bg: #171d26;
+      --border-color: #2f3846;
+      --screen-bg: #041204;
+      --text-green: #33ff33;
+      --text-dim: #146614;
+      --accent-yellow: #ffff33;
+      --accent-cyan: #33ffff;
+      --alert-red: #ff4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-green);
+      font-family: 'VT323', monospace;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 0.75rem;
+      user-select: none;
+    }
+
+    .device-container {
+      width: 100%;
+      max-width: 27rem;
+      background-color: var(--panel-bg);
+      border: 0.25rem solid var(--border-color);
+      border-radius: 1rem;
+      padding: 1.125rem;
+      box-shadow: 0 0.75rem 2rem rgba(0, 0, 0, 0.85);
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 0.75rem;
+    }
+
+    .title {
+      font-size: 1.625rem;
+      color: var(--accent-yellow);
+      letter-spacing: 0.1rem;
+      text-shadow: 0 0 0.375rem rgba(255, 255, 51, 0.45);
+    }
+
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .tab-btn {
+      background-color: #0e131a;
+      color: var(--text-dim);
+      border: 0.125rem solid var(--border-color);
+      border-radius: 0.375rem;
+      font-family: 'VT323', monospace;
+      font-size: 1.25rem;
+      padding: 0.375rem;
+      cursor: pointer;
+      text-transform: uppercase;
+    }
+
+    .tab-btn.active {
+      color: var(--text-green);
+      border-color: var(--text-green);
+      background-color: var(--screen-bg);
+      text-shadow: 0 0 0.35rem var(--text-green);
+    }
+
+    .screen {
+      position: relative;
+      background-color: var(--screen-bg);
+      border: 0.1875rem solid var(--text-dim);
+      border-radius: 0.5rem;
+      padding: 0.875rem;
+      box-shadow: inset 0 0 1rem rgba(51, 255, 51, 0.16);
+      margin-bottom: 0.875rem;
+      overflow: hidden;
+    }
+
+    /* Visor de cámara */
+    .cam-box {
+      position: relative;
+      width: 100%;
+      height: 13.5rem;
+      background-color: #020802;
+      border: 0.125rem solid var(--text-dim);
+      border-radius: 0.375rem;
+      margin-bottom: 0.75rem;
+      overflow: hidden;
+      display: none;
+    }
+
+    .cam-box.visible {
+      display: block;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: contrast(1.15) saturate(0.75) brightness(0.9);
+    }
+
+    .reticle {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .reticle::before {
+      content: "";
+      width: 3rem;
+      height: 3rem;
+      border: 0.125rem solid var(--accent-cyan);
+      box-shadow: 0 0 0.5rem rgba(51, 255, 255, 0.5);
+    }
+
+    .reticle::after {
+      content: "+";
+      position: absolute;
+      font-size: 1.75rem;
+      color: var(--accent-yellow);
+    }
+
+    .cam-hud {
+      position: absolute;
+      top: 0.375rem;
+      left: 0.5rem;
+      right: 0.5rem;
+      display: flex;
+      justify-content: space-between;
+      font-size: 1rem;
+      color: var(--accent-cyan);
+      text-shadow: 0 0 0.25rem #000;
+      pointer-events: none;
+    }
+
+    .status-line {
+      font-size: 1.25rem;
+      text-align: center;
+      color: var(--accent-yellow);
+      letter-spacing: 0.06rem;
+      min-height: 1.5rem;
+    }
+
+    .readout-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.25rem;
+      text-align: center;
+      margin: 0.375rem 0;
+    }
+
+    .main-readout {
+      font-size: 4rem;
+      line-height: 1;
+      color: var(--text-green);
+      text-shadow: 0 0 0.625rem rgba(51, 255, 51, 0.65);
+      letter-spacing: 0.05rem;
+    }
+
+    .secondary-readout {
+      font-size: 1.5rem;
+      color: var(--accent-cyan);
+      min-height: 1.75rem;
+    }
+
+    .unit-bar {
+      text-align: center;
+      font-size: 1.375rem;
+      color: var(--text-dim);
+      margin-top: 0.25rem;
+    }
+
+    .unit-bar .active {
+      color: var(--text-green);
+      text-shadow: 0 0 0.35rem var(--text-green);
+    }
+
+    .cam-controls-row {
+      display: none;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      margin-top: 0.625rem;
+      font-size: 1.125rem;
+    }
+
+    .cam-controls-row.visible {
+      display: grid;
+    }
+
+    .input-group {
+      background-color: #091c09;
+      border: 0.0625rem solid var(--text-dim);
+      border-radius: 0.25rem;
+      padding: 0.375rem 0.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .input-group input {
+      width: 4.25rem;
+      background: transparent;
+      border: none;
+      border-bottom: 0.0625rem solid var(--text-green);
+      color: var(--accent-yellow);
+      font-family: 'VT323', monospace;
+      font-size: 1.25rem;
+      text-align: right;
+      outline: none;
+    }
+
+    .telemetry {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-top: 0.625rem;
+      padding-top: 0.5rem;
+      border-top: 0.0625rem dashed var(--text-dim);
+      font-size: 1.0625rem;
+      color: #8aff8a;
+    }
+
+    .diag-msg {
+      margin-top: 0.5rem;
+      font-size: 1rem;
+      color: var(--accent-yellow);
+      text-align: center;
+      min-height: 1.25rem;
+      line-height: 1.2;
+    }
+
+    .diag-msg.error {
+      color: var(--alert-red);
+    }
+
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 0.625rem;
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.625rem;
+    }
+
+    .btn {
+      background-color: #1f7a2e;
+      color: #ffffff;
+      font-family: 'VT323', monospace;
+      font-size: 1.5rem;
+      padding: 0.625rem 0.75rem;
+      border: none;
+      border-radius: 0.375rem;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 0.05rem;
+      box-shadow: 0 0.25rem 0 #124b1b;
+    }
+
+    .btn:active {
+      transform: translateY(0.2rem);
+      box-shadow: 0 0.05rem 0 #124b1b;
+    }
+
+    .btn.stop {
+      background-color: #c92a2a;
+      box-shadow: 0 0.25rem 0 #821717;
+    }
+
+    .btn.secondary {
+      background-color: #2b3340;
+      box-shadow: 0 0.25rem 0 #191e26;
+      font-size: 1.25rem;
+    }
+
+    .btn.cyan {
+      background-color: #156578;
+      box-shadow: 0 0.25rem 0 #0b3c47;
+      font-size: 1.25rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="device-container">
+    <div class="header">
+      <div class="title">CINTA METRICA 80S // v2.0</div>
+    </div>
+
+    <div class="mode-tabs">
+      <button id="tab-motion" class="tab-btn active">MOVIMIENTO (IMU)</button>
+      <button id="tab-camera" class="tab-btn">CAMARA (ALT/DIST)</button>
+    </div>
+
+    <div class="screen">
+      <div id="cam-box" class="cam-box">
+        <video id="video" playsinline autoplay muted></video>
+        <div class="reticle"></div>
+        <div class="cam-hud">
+          <span>INCL: <span id="tilt-deg">00.0</span>°</span>
+          <span id="cam-step">PASO 1/2: BASE</span>
+        </div>
+      </div>
+
+      <div id="status" class="status-line">LISTO PARA MEDIR</div>
+
+      <div class="readout-grid">
+        <div id="main-value" class="main-readout">00.00</div>
+        <div id="secondary-value" class="secondary-readout"></div>
+      </div>
+
+      <div class="unit-bar">
+        <span id="unit-m" class="active">METROS (M)</span> |
+        <span id="unit-cm">CENTIMETROS (CM)</span>
+      </div>
+
+      <div id="cam-inputs" class="cam-controls-row">
+        <label class="input-group">
+          <span>ALT CEL (m):</span>
+          <input id="eye-height" type="number" step="0.05" min="0.2" max="5" value="1.50">
+        </label>
+        <div class="input-group">
+          <span>REF:</span>
+          <span id="cam-ref-info">SIN FIJAR</span>
+        </div>
+      </div>
+
+      <div class="telemetry">
+        <span>ACEL: <span id="accel-val">0.00</span> m/s²</span>
+        <span>ESTADO: <span id="state-val">QUIETO</span></span>
+      </div>
+
+      <div id="diag" class="diag-msg"></div>
+    </div>
+
+    <div class="controls">
+      <button id="primary-btn" class="btn">INICIAR MEDICION</button>
+      <div class="btn-row">
+        <button id="cam-mark-btn" class="btn cyan" style="display: none;">CAPTURAR PUNTO</button>
+        <button id="unit-btn" class="btn secondary">CAMBIAR UNIDAD</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      mode: 'motion', // 'motion' | 'camera'
+      unit: 'm',      // 'm' | 'cm'
+      measuring: false,
+      velocity: 0,
+      distance: 0,
+      stillFrames: 0,
+      lastTime: 0,
+      currentTiltDeg: 0,
+      baseAngleRad: null,
+      computedDistanceM: 0,
+      computedHeightM: 0,
+      camStep: 1, // 1 = base del objeto, 2 = cima del objeto
+      stream: null,
+      motionActive: false,
+      orientationActive: false
+    };
+
+    // Ajustes de filtrado y detención automática
+    const ACCEL_NOISE_FLOOR = 0.16;
+    const STILL_ACCEL_LIMIT = 0.09;
+    const STILL_FRAMES_NEEDED = 18;
+
+    const els = {
+      tabMotion: document.getElementById('tab-motion'),
+      tabCamera: document.getElementById('tab-camera'),
+      camBox: document.getElementById('cam-box'),
+      video: document.getElementById('video'),
+      tiltDeg: document.getElementById('tilt-deg'),
+      camStep: document.getElementById('cam-step'),
+      status: document.getElementById('status'),
+      mainValue: document.getElementById('main-value'),
+      secondaryValue: document.getElementById('secondary-value'),
+      unitM: document.getElementById('unit-m'),
+      unitCm: document.getElementById('unit-cm'),
+      eyeHeight: document.getElementById('eye-height'),
+      camRefInfo: document.getElementById('cam-ref-info'),
+      accelVal: document.getElementById('accel-val'),
+      stateVal: document.getElementById('state-val'),
+      diag: document.getElementById('diag'),
+      primaryBtn: document.getElementById('primary-btn'),
+      camMarkBtn: document.getElementById('cam-mark-btn'),
+      unitBtn: document.getElementById('unit-btn')
+    };
+
+    function setDiag(msg, isError = false) {
+      els.diag.textContent = msg;
+      els.diag.classList.toggle('error', isError);
+    }
+
+    function formatLength(meters) {
+      const safeMeters = Math.max(0, meters || 0);
+      if (state.unit === 'm') {
+        return safeMeters.toFixed(2).padStart(5, '0');
+      }
+      return (safeMeters * 100).toFixed(1).padStart(5, '0');
+    }
+
+    function updateUnitLabels() {
+      els.unitM.classList.toggle('active', state.unit === 'm');
+      els.unitCm.classList.toggle('active', state.unit === 'cm');
+      renderReadouts();
+    }
+
+    function renderReadouts() {
+      const suffix = state.unit === 'm' ? 'm' : 'cm';
+      if (state.mode === 'motion') {
+        els.mainValue.textContent = formatLength(state.distance);
+        els.secondaryValue.textContent = state.measuring
+          ? `VEL: ${state.velocity.toFixed(2)} m/s`
+          : `DISTANCIA FINAL: ${formatLength(state.distance)} ${suffix}`;
+      } else {
+        els.mainValue.textContent = formatLength(state.computedHeightM);
+        els.secondaryValue.textContent = `DIST HORIZ: ${formatLength(state.computedDistanceM)} ${suffix}`;
+      }
+    }
+
+    // Solicitud segura de permisos de sensores (iOS 13+ y Android/Chrome)
+    async function ensureSensorPermissions() {
+      if (!window.isSecureContext && location.hostname !== 'localhost') {
+        setDiag('AVISO: USA HTTPS O LOCALHOST PARA SENSORES.', true);
+      }
+
+      if (!('DeviceMotionEvent' in window)) {
+        setDiag('ESTE NAVEGADOR NO REPORTA ACELEROMETRO.', true);
+        return false;
+      }
+
+      if (typeof DeviceMotionEvent.requestPermission === 'function') {
+        const motionPerm = await DeviceMotionEvent.requestPermission();
+        if (motionPerm !== 'granted') {
+          setDiag('PERMISO DE MOVIMIENTO DENEGADO EN AJUSTES.', true);
+          return false;
+        }
+      }
+
+      if (
+        'DeviceOrientationEvent' in window &&
+        typeof DeviceOrientationEvent.requestPermission === 'function'
+      ) {
+        try {
+          await DeviceOrientationEvent.requestPermission();
+        } catch (_) {
+          // Opcional si el usuario solo usa acelerómetro
+        }
+      }
+
+      setDiag('SENSORES HABILITADOS CORRECTAMENTE.');
+      return true;
+    }
+
+    function attachSensors() {
+      if (!state.motionActive) {
+        window.addEventListener('devicemotion', handleMotion, { passive: true });
+        state.motionActive = true;
+      }
+      if (!state.orientationActive && 'DeviceOrientationEvent' in window) {
+        window.addEventListener('deviceorientation', handleOrientation, { passive: true });
+        state.orientationActive = true;
+      }
+    }
+
+    function detachMotionOnly() {
+      if (state.motionActive) {
+        window.removeEventListener('devicemotion', handleMotion);
+        state.motionActive = false;
+      }
+    }
+
+    function handleOrientation(event) {
+      // beta: inclinación frontal/trasera en grados (-180 a 180)
+      if (typeof event.beta === 'number') {
+        const tiltFromHorizontal = Math.abs(90 - Math.abs(event.beta));
+        state.currentTiltDeg = tiltFromHorizontal;
+        els.tiltDeg.textContent = tiltFromHorizontal.toFixed(1).padStart(4, '0');
+      }
+    }
+
+    function handleMotion(event) {
+      if (!state.measuring || state.mode !== 'motion') return;
+
+      const now = performance.now();
+      const dt = Math.min((now - state.lastTime) / 1000, 0.1);
+      state.lastTime = now;
+      if (dt <= 0) return;
+
+      let ax = 0, ay = 0, az = 0;
+
+      if (
+        event.acceleration &&
+        (event.acceleration.x !== null ||
+         event.acceleration.y !== null ||
+         event.acceleration.z !== null)
+      ) {
+        ax = event.acceleration.x || 0;
+        ay = event.acceleration.y || 0;
+        az = event.acceleration.z || 0;
+      } else if (event.accelerationIncludingGravity) {
+        // Respaldo básico si el dispositivo solo entrega aceleración con gravedad
+        ax = event.accelerationIncludingGravity.x || 0;
+        ay = event.accelerationIncludingGravity.y || 0;
+        az = (event.accelerationIncludingGravity.z || 0) - 9.81;
+      } else {
+        return;
+      }
+
+      let mag = Math.sqrt(ax * ax + ay * ay + az * az);
+      if (mag < ACCEL_NOISE_FLOOR) {
+        mag = 0;
+      }
+
+      els.accelVal.textContent = mag.toFixed(2);
+
+      // Detección de parada automática cuando el celular deja de moverse
+      if (mag < STILL_ACCEL_LIMIT) {
+        state.stillFrames++;
+        els.stateVal.textContent = state.stillFrames > 5 ? 'FRENANDO' : 'PAUSA';
+
+        if (state.stillFrames >= STILL_FRAMES_NEEDED && Math.abs(state.velocity) < 0.08) {
+          state.velocity = 0;
+          finalizeMotionReading('LECTURA FINAL // EQUIPO QUIETO');
+          return;
+        }
+      } else {
+        state.stillFrames = 0;
+        els.stateVal.textContent = 'MOVIENDO';
+      }
+
+      // Integración numérica en tiempo real
+      const prevVel = state.velocity;
+      state.velocity += mag * dt;
+      state.distance += ((prevVel + state.velocity) * 0.5) * dt;
+
+      renderReadouts();
+    }
+
+    function startMotionMeasurement() {
+      state.measuring = true;
+      state.velocity = 0;
+      state.distance = 0;
+      state.stillFrames = 0;
+      state.lastTime = performance.now();
+
+      els.status.textContent = 'DESPLAZANDO... SE DETENDRA AL PARAR';
+      els.status.style.color = 'var(--text-green)';
+      els.stateVal.textContent = 'ACTIVO';
+      els.primaryBtn.textContent = 'DETENER MANUAL';
+      els.primaryBtn.classList.add('stop');
+
+      attachSensors();
+      renderReadouts();
+    }
+
+    function finalizeMotionReading(labelText) {
+      state.measuring = false;
+      detachMotionOnly();
+
+      els.status.textContent = labelText;
+      els.status.style.color = 'var(--accent-yellow)';
+      els.stateVal.textContent = 'BLOQUEADO';
+      els.primaryBtn.textContent = 'NUEVA MEDICION';
+      els.primaryBtn.classList.remove('stop');
+      renderReadouts();
+    }
+
+    // Gestión de cámara para medición óptica
+    async function enableCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setDiag('CAMARA NO SOPORTADA EN ESTE NAVEGADOR.', true);
+        return false;
+      }
+
+      try {
+        if (state.stream) {
+          return true;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        state.stream = stream;
+        els.video.srcObject = stream;
+        setDiag('CAMARA ACTIVA. APUNTA A LA BASE Y CAPTURA.');
+        return true;
+      } catch (err) {
+        setDiag('ERROR DE CAMARA: REVISA PERMISOS O HTTPS.', true);
+        return false;
+      }
+    }
+
+    function stopCamera() {
+      if (state.stream) {
+        state.stream.getTracks().forEach((t) => t.stop());
+        state.stream = null;
+      }
+      els.video.srcObject = null;
+    }
+
+    function captureCameraPoint() {
+      const hCam = Math.max(0.2, parseFloat(els.eyeHeight.value) || 1.5);
+      // Ángulo de depresión aproximado en radianes
+      const rad = Math.max(0.03, (state.currentTiltDeg * Math.PI) / 180);
+
+      if (state.camStep === 1) {
+        state.baseAngleRad = rad;
+        state.computedDistanceM = hCam / Math.tan(rad);
+        state.computedHeightM = 0;
+        state.camStep = 2;
+        els.camStep.textContent = 'PASO 2/2: CIMA';
+        els.camRefInfo.textContent = `D:${state.computedDistanceM.toFixed(2)}m`;
+        els.status.textContent = 'BASE FIJADA. AHORA APUNTA A LA CIMA';
+        renderReadouts();
+      } else {
+        const d = state.computedDistanceM || (hCam / Math.tan(state.baseAngleRad || rad));
+        const topAngleRad = (state.currentTiltDeg * Math.PI) / 180;
+        // Si apunta por encima de la horizontal, suma altura sobre el celular; si apunta debajo, resta
+        const rawHeight = hCam + d * Math.tan(topAngleRad);
+        state.computedHeightM = Math.max(0, rawHeight);
+        state.camStep = 1;
+        els.camStep.textContent = 'PASO 1/2: BASE';
+        els.status.textContent = 'LECTURA FINAL CAMARA (ALTURA / DIST)';
+        renderReadouts();
+      }
+    }
+
+    async function switchMode(newMode) {
+      if (state.measuring) {
+        finalizeMotionReading('MEDICION DETENIDA POR CAMBIO DE MODO');
+      }
+      state.mode = newMode;
+
+      const isCam = newMode === 'camera';
+      els.tabMotion.classList.toggle('active', !isCam);
+      els.tabCamera.classList.toggle('active', isCam);
+      els.camBox.classList.toggle('visible', isCam);
+      els.camInputs.classList.toggle('visible', isCam);
+      els.camMarkBtn.style.display = isCam ? 'block' : 'none';
+
+      if (isCam) {
+        els.primaryBtn.textContent = 'ACTIVAR CAMARA Y SENSORES';
+        els.status.textContent = 'MODO CAMARA: ALTURA Y DISTANCIA';
+        await ensureSensorPermissions();
+        attachSensors();
+        await enableCamera();
+      } else {
+        stopCamera();
+        els.primaryBtn.textContent = 'INICIAR MEDICION';
+        els.status.textContent = 'MODO MOVIMIENTO: LISTO';
+      }
+      renderReadouts();
+    }
+
+    els.tabMotion.addEventListener('click', () => switchMode('motion'));
+    els.tabCamera.addEventListener('click', () => switchMode('camera'));
+
+    els.primaryBtn.addEventListener('click', async () => {
+      if (state.mode === 'motion') {
+        if (!state.measuring) {
+          const ok = await ensureSensorPermissions();
+          if (ok) {
+            startMotionMeasurement();
+          }
+        } else {
+          finalizeMotionReading('LECTURA FINAL // DETENIDO MANUALMENTE');
+        }
+      } else {
+        const ok = await ensureSensorPermissions();
+        attachSensors();
+        if (ok || !state.stream) {
+          await enableCamera();
+        }
+      }
+    });
+
+    els.camMarkBtn.addEventListener('click', async () => {
+      if (!state.stream) {
+        await enableCamera();
+      }
+      captureCameraPoint();
+    });
+
+    els.unitBtn.addEventListener('click', () => {
+      state.unit = state.unit === 'm' ? 'cm' : 'm';
+      updateUnitLabels();
+    });
+
+    els.eyeHeight.addEventListener('input', () => {
+      if (state.mode === 'camera' && state.baseAngleRad) {
+        const hCam = Math.max(0.2, parseFloat(els.eyeHeight.value) || 1.5);
+        state.computedDistanceM = hCam / Math.tan(state.baseAngleRad);
+        renderReadouts();
+      }
+    });
+
+    renderReadouts();
+  </script>
+</body>
+</html>
